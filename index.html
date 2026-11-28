@@ -183,10 +183,34 @@ function wordProblem() {
   if (t === 4) { const n = pick([40, 60, 80, 120, 200]), p = pick([25, 40, 50, 60, 75]); return { text: `In a class of ${n} students, ${p}% are girls. How many boys are there?`, ans: n - n * p / 100 }; }
   const c = pick([400, 500, 800, 1000, 2000]), p = pick([10, 20, 25, 50]); return { text: `A ₹${c} jacket has a ${p}% discount. What is the selling price in ₹?`, ans: c - c * p / 100 };
 }
+function captchaQ() {
+  const chars = 'ABCDEFGHJKLMNPQRTUVWXYZ2346789'; let code = '';
+  for (let i = 0; i < 5; i++) code += chars[rnd(chars.length)];
+  return { captcha: code, label: "Verification: type the characters you see (case doesn't matter):", sec: 30, accept: [code.toLowerCase()] };
+}
+function quickQ() {
+  const word = pick(['chatbot', 'gatekeeper', 'verify', 'human', 'banana', 'purple']);
+  const list = [
+    { text: 'What color do you get by mixing blue and yellow?', accept: ['green'] },
+    { text: 'What color is a ripe banana?', accept: ['yellow'] },
+    { text: 'What color is the sky on a clear sunny day?', accept: ['blue'] },
+    { text: 'What color are fresh grass and most leaves?', accept: ['green'] },
+    { text: 'What color do you get mixing red and white?', accept: ['pink'] },
+    { text: `Type the word "${word}" backwards:`, accept: [[...word].reverse().join('')] },
+    { text: `How many letters are in the word "${word}"? (just the number)`, accept: [String(word.length)] },
+    { text: `What is the 3rd letter of the word "${word}"?`, accept: [word[2]] }
+  ];
+  const q = pick(list); q.label = "Verification question. You have 30 seconds:"; q.sec = 30; return q;
+}
+function verifyQ() { const t = rnd(10); return t < 4 ? wordProblem() : t < 7 ? captchaQ() : quickQ(); }
+function isCorrect(q, v) {
+  if (q.accept) return q.accept.includes(v.trim().toLowerCase());
+  return /\d/.test(v) && Number(v.replace(/[^0-9.\-]/g, '')) === q.ans;
+}
 function babyQ() { const a = 1 + rnd(9), b = 1 + rnd(9); return { text: `${a} + ${b}`, ans: a + b }; }
 
 const STAGES = {
-  q1:   { gen: wordProblem, sec: 40,   label: "Verification question. You have 40 seconds:" },
+  q1:   { gen: verifyQ,     sec: 40,   label: "Verification question. You have 40 seconds:" },
   add:  { gen: babyQ,       sec: null, label: "Hmm. Let's lower the bar. Take your time:" },
   zero: { gen: () => ({ text: "0", ans: 0 }), sec: null, label: "Last attempt. Just type the number below:" }
 };
@@ -196,13 +220,24 @@ async function askStage(stage) {
   S.stage = stage; setInput(false);
   const cfg = STAGES[stage], q = cfg.gen(); S.cur = q;
   const m = await bot(null, '', 800);
-  const l = document.createElement('div'); l.textContent = cfg.label;
+  const l = document.createElement('div'); l.textContent = q.label || cfg.label;
   const big = document.createElement('div'); big.className = 'q';
-  big.textContent = stage === 'zero' ? 'type 0' : stage === 'q1' ? q.text : q.text + ' = ?';
-  if (stage === 'q1') { big.style.fontSize = '22px'; big.style.fontFamily = "'Patrick Hand',cursive"; big.style.letterSpacing = '0'; }
+  if (q.captcha) {
+    big.style.cssText = 'background:#fff;border:2px dashed var(--ink);padding:6px 10px;margin:6px 0;text-align:center;font-size:36px;letter-spacing:6px;background-image:linear-gradient(170deg,transparent 46%,rgba(255,79,154,.6) 47% 50%,transparent 51%),linear-gradient(10deg,transparent 56%,rgba(79,123,255,.6) 57% 60%,transparent 61%)';
+    [...q.captcha].forEach(ch => {
+      const s = document.createElement('span');
+      s.textContent = ch;
+      s.style.cssText = `display:inline-block;transform:rotate(${rnd(40) - 20}deg) translateY(${rnd(8) - 4}px);color:${pick(['#4f7bff', '#8b5cf6', '#ff4f9a', '#1a1240'])}`;
+      big.appendChild(s);
+    });
+  } else {
+    big.textContent = stage === 'zero' ? 'type 0' : stage === 'add' ? q.text + ' = ?' : q.text;
+    if (stage === 'q1') { big.style.fontSize = '22px'; big.style.fontFamily = "'Patrick Hand',cursive"; big.style.letterSpacing = '0'; }
+  }
   m.append(l, big);
-  if (cfg.sec) startTimer(m, cfg.sec, () => failStage(stage, true));
-  setInput(true, stage === 'zero' ? 'type 0' : 'your answer (just the number)');
+  const sec = q.sec || cfg.sec;
+  if (sec) startTimer(m, sec, () => failStage(stage, true));
+  setInput(true, stage === 'zero' ? 'type 0' : q.accept || q.captcha ? 'your answer' : 'your answer (just the number)');
 }
 async function failStage(stage, timedOut) {
   clearTimer(); setInput(false); S.stage = 'busy';
@@ -291,12 +326,30 @@ async function reveal() {
 }
 
 /* ---------- confirm dialog ---------- */
+// send:true sends the message, send:false cancels it. dead:true is a decoy button that does nothing.
+const CONFIRMS = [
+  { t: "Are you sure you want to send this message?", o: [["Yes", 1], ["Haan", 1], ["No, I'm just kidding", 0]] },
+  { t: "Really, really sure?", o: [["Yes", 1], ["Pakka haan", 1], ["Let me think...", 0]] },
+  { t: "This looks suspiciously like a question. Send anyway?", o: [["Guilty", 1], ["Haan bhai", 1], ["I was just kidding", 0]] },
+  { t: "Sending cannot be undone. (It can. We just won't.)", o: [["Fine, send it", 1], ["Haan, bhej do", 1], ["Wait, no", 0]] },
+  { t: "Think of your family before you press this.", o: [["Yes, sorry mom", 1], ["Haan, pakka", 1], ["Oops, wrong tab", 0]] },
+  { t: "Send this message? Choose wisely.", o: [["Yes", 1], ["Also yes", 1], ["Cancel", 'dead']] },
+  { t: "Do you promise it's a good question?", o: [["I promise", 1], ["Kasam se, haan", 1], ["No, I'm just kidding", 0]] }
+];
 function confirmSend() {
   return new Promise(res => {
+    const c = pick(CONFIRMS), opts = [...c.o].sort(() => Math.random() - .5);
     const o = document.createElement('div'); o.className = 'overlay';
-    o.innerHTML = '<div class="win"><div class="bar"><span>chat.exe</span><span>x</span></div><p>Are you sure you want to send this message?</p><div class="btns"><button class="yes">Yes</button><button>Also yes</button><button class="cancel" tabindex="-1">Cancel</button></div></div>';
+    o.innerHTML = '<div class="win"><div class="bar"><span>chat.exe</span><span>x</span></div><p></p><div class="btns"></div></div>';
+    o.querySelector('p').textContent = c.t;
+    const box = o.querySelector('.btns');
+    opts.forEach(([label, v]) => {
+      const b = document.createElement('button'); b.textContent = label; b.type = 'button';
+      if (v === 'dead') { b.className = 'cancel'; b.tabIndex = -1; }
+      else b.onclick = () => { o.remove(); res(v === 1); };
+      box.appendChild(b);
+    });
     document.body.appendChild(o);
-    o.querySelectorAll('button:not(.cancel)').forEach(b => b.onclick = () => { o.remove(); res(true); });
   });
 }
 
@@ -312,7 +365,9 @@ $('#form').addEventListener('submit', async e => {
       await bot(local, /Mesa/.test(local) ? 'roast' : '', 700);
       return setInput(true, 'ask me anything');
     }
-    await confirmSend();
+    if (!(await confirmSend())) {              // "just kidding": not sent, text goes back in the box
+      inp.value = v; return setInput(true, 'ask me anything');
+    }
     S.query = v; addMsg('user', v);
     S.pending = fetchAnswer(v);                // fetch in the background while they sweat
     await bot("Before I answer, a quick security check. Humans only.", '', 800);
@@ -322,8 +377,7 @@ $('#form').addEventListener('submit', async e => {
   if (!STAGES[st]) return;
   inp.value = '';
   addMsg('user', v);
-  const n = Number(v.replace(/[^0-9.\-]/g, ''));
-  if (/\d/.test(v) && n === S.cur.ans) passStage(st); else failStage(st, false);
+  if (isCorrect(S.cur, v)) passStage(st); else failStage(st, false);
 });
 
 (async () => {
