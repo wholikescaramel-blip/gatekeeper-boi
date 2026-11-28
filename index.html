@@ -78,10 +78,19 @@ const log = $('#log'), inp = $('#inp'), sendBtn = $('#sendBtn');
 const rnd = n => Math.floor(Math.random() * n);
 const pick = a => a[rnd(a.length)];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 
-let S = { stage: 'idle', query: '', pending: null, timer: null, cur: null };
+// Session state: lives until the page is reloaded.
+let S = { stage: 'idle', pending: null, timer: null, cur: null, qCount: 0, scratched: false, usedTypes: [], lastType: null, bags: {} };
 
-/* ---------- copy ---------- */
+/* draw from a list without repeating until it runs out */
+function draw(name, list) {
+  let bag = S.bags[name];
+  if (!bag || !bag.length) bag = S.bags[name] = [...list].sort(() => Math.random() - .5);
+  return bag.pop();
+}
+
+/* ---------- fallback copy (used when the LLM is slow or down) ---------- */
 const ROASTS = [
   "Wow. My calculator just filed a complaint on your behalf.",
   "That answer was so wrong it came back around to confident.",
@@ -97,32 +106,31 @@ const NO_DATA = [
   "My sources came back with 'new phone, who dis'. No reliable data on that yet, so I won't make something up."
 ];
 const NOPE_CELLS = ["NO", "NOPE", "NOT HERE", "HAHA NO", "TRY AGAIN", "NOT TODAY", "SO CLOSE", "NAH"];
-const GREETINGS = [
-  "Hi! (such a silly thing to type!) Ask me something real.",
-  "Hello! Groundbreaking opening. Now ask an actual question.",
-  "Hey! Bold of you to open with that. Go on, what do you actually want to know?"
-];
-const CURSES = [
-  "We understand Mesa frustrates you. Deep breath. Now ask me something I can actually help with.",
-  "Whoa. We understand Mesa frustrates you, but let's keep it classy. What's your actual question?",
-  "Noted: Mesa is stressful. Now, anything I can help with, minus the language?"
-];
-const SMALLTALK = [
-  [/^(thanks?|thank you|thx|ty)\b/i, "You're welcome! (you haven't even gotten an answer yet, but sure.)"],
-  [/^(ok+|okay|k|cool|nice|lol|lmao|haha+|hmm+)\b/i, "Glad one of us is amused. Ask me something."],
-  [/^(bye|goodbye|cya|see ya)\b/i, "Leaving already? Rude. Fine. Bye."],
-  [/\b(how are you|how r u|whats up|what's up|wassup|who are you|what are you)\b/i, "I'm the gatekeeper. My feelings are strictly confidential. Ask me something."],
-  [/^(test|testing)$/i, "Test received. Test passed. Now ask a real question."]
-];
+const FALLBACK = {
+  greet: ["Hi! (such a silly thing to type!) Ask me something real.", "Hello! Groundbreaking opening. Now ask an actual question."],
+  curse: ["We understand Mesa frustrates you. Deep breath. Now ask me something I can actually help with.", "Noted: Mesa is stressful. Anything I can help with, minus the language?"],
+  small: ["Glad one of us is amused. Ask me something."]
+};
+const SMALLTALK_RE = /^(thanks?|thank you|thx|ty|ok+|okay|k|cool|nice|lol|lmao|haha+|hmm+|bye|goodbye|cya|see ya|test|testing)\b|\b(how are you|how r u|whats up|what's up|wassup|who are you|what are you)\b/i;
 const GREET_RE = /^(hi+|hii+|hello+|hey+|heyy+|yo+|sup|hola|namaste|howdy|hiya|good (morning|evening|afternoon|night)|gm)\b/i;
 const CURSE_RE = /\b(fuck\w*|shit\w*|bitch\w*|asshole|bastard|damn|crap\w*|wtf|stfu|dumbass|idiot|stupid|bullshit|screw (you|this))\b/i;
 
-function localReply(text) {
+function classify(text) {
   const t = text.trim(), words = t.split(/\s+/).length;
-  if (CURSE_RE.test(t) && words <= 8) return pick(CURSES);
-  if (GREET_RE.test(t) && words <= 3) return pick(GREETINGS);
-  if (words <= 6) for (const [re, r] of SMALLTALK) if (re.test(t)) return r;
+  if (CURSE_RE.test(t) && words <= 10) return 'curse';
+  if (GREET_RE.test(t) && words <= 3) return 'greet';
+  if (words <= 6 && SMALLTALK_RE.test(t)) return 'small';
   return null;
+}
+
+/* ---------- LLM banter (creative replies, with local fallback) ---------- */
+async function llm(kind, text, ctx) {
+  try {
+    const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 6000);
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'banter', kind, text, ctx }), signal: ac.signal });
+    clearTimeout(to);
+    return (await r.json()).reply || null;
+  } catch { return null; }
 }
 
 /* ---------- ui helpers ---------- */
@@ -134,14 +142,15 @@ function addMsg(who, text, cls = '') {
   if (who === 'bot') d.style.transform = `rotate(${(Math.random() * 1.6 - .8).toFixed(2)}deg)`;
   log.appendChild(d); scroll(); return d;
 }
+// text may be a string or a promise of one; the typing bubble stays until both the delay and the text are ready
 async function bot(text, cls = '', delay = 900) {
   const t = document.createElement('div');
   t.className = 'typing';
   t.innerHTML = '<i></i><i></i><i></i> typing';
   log.appendChild(t); scroll();
-  await sleep(delay);
+  const [resolved] = await Promise.all([Promise.resolve(text), sleep(delay)]);
   t.remove();
-  return addMsg('bot', text, cls);
+  return addMsg('bot', resolved, cls);
 }
 function setInput(on, ph) { inp.disabled = !on; sendBtn.disabled = !on; if (ph) inp.placeholder = ph; if (on) inp.focus(); }
 function cleanText(t) { return String(t).replace(/[*#_`]+/g, '').trim(); }
@@ -173,44 +182,83 @@ function clearTimer() {
   S.timer = null;
 }
 
-/* ---------- questions ---------- */
-function wordProblem() {
-  const t = rnd(6);
-  if (t === 0) { const c = pick([200, 400, 500, 800]), p = pick([10, 20, 25, 50]); return { text: `A shopkeeper buys a bag for ₹${c} and sells it for ₹${c * (100 + p) / 100}. What is the profit percentage?`, ans: p }; }
-  if (t === 1) { const c = pick([200, 400, 500, 800]), p = pick([10, 20, 25, 50]); return { text: `A phone bought for ₹${c} is sold at a loss for ₹${c * (100 - p) / 100}. What is the loss percentage?`, ans: p }; }
-  if (t === 2) { const sp = pick([40, 45, 50, 60, 80]), h = pick([2, 3, 4, 5]); return { text: `A train covers ${sp * h} km in ${h} hours. What is its speed in km/h?`, ans: sp }; }
-  if (t === 3) { const sp = pick([30, 40, 50, 60]), h = pick([2, 3, 4, 5]); return { text: `A cyclist rides at ${sp} km/h for ${h} hours. How many km does the cyclist cover?`, ans: sp * h }; }
-  if (t === 4) { const n = pick([40, 60, 80, 120, 200]), p = pick([25, 40, 50, 60, 75]); return { text: `In a class of ${n} students, ${p}% are girls. How many boys are there?`, ans: n - n * p / 100 }; }
-  const c = pick([400, 500, 800, 1000, 2000]), p = pick([10, 20, 25, 50]); return { text: `A ₹${c} jacket has a ${p}% discount. What is the selling price in ₹?`, ans: c - c * p / 100 };
-}
+/* ---------- question types ---------- */
+// 1) mental maths word problems (medium): profit/loss, speed-distance-time, percentages, work
+const MATHS = [
+  () => { const c = pick([250, 400, 600, 800, 1200]), p = pick([10, 20, 30, 40]); return { text: `A shopkeeper buys an item for ₹${c} and sells it for ₹${c + c * p / 100}. What is the profit percentage?`, ans: p }; },
+  () => { const b = pick([400, 800, 1200, 2000]), d = pick([10, 20, 40]); return { text: `A trader marks up an item costing ₹${b} by 25%, then gives a ${d}% discount on the marked price. What is the final selling price in ₹?`, ans: b * 1.25 * (100 - d) / 100 }; },
+  () => { const [a, b, v] = pick([[60, 40, 48], [30, 60, 40], [20, 30, 24], [60, 90, 72], [30, 45, 36]]); return { text: `A car goes to a town at ${a} km/h and returns by the same route at ${b} km/h. What is its average speed for the round trip in km/h?`, ans: v }; },
+  () => { const s1 = pick([40, 50, 60]), t1 = pick([2, 3, 4]), s2 = pick([70, 80, 90]), t2 = pick([1, 2, 3]); return { text: `A bus travels at ${s1} km/h for ${t1} hours and then at ${s2} km/h for ${t2} hours. What total distance does it cover in km?`, ans: s1 * t1 + s2 * t2 }; },
+  () => { const s1 = pick([40, 50, 60]), s2 = pick([30, 40, 50]), h = pick([2, 3, 4]); return { text: `Two trains ${(s1 + s2) * h} km apart move towards each other at ${s1} km/h and ${s2} km/h. After how many hours do they meet?`, ans: h }; },
+  () => { const x = pick([200, 400, 500, 800]), p = pick([10, 20, 25, 50]); return { text: `The price of a laptop bag rises from ₹${x} to ₹${x + x * p / 100}. What is the percentage increase?`, ans: p }; },
+  () => { const [a, b, t] = pick([[6, 3, 2], [12, 4, 3], [10, 10, 5], [6, 12, 4], [20, 5, 4], [15, 10, 6]]); return { text: `Pipe A fills a tank in ${a} hours and pipe B fills it in ${b} hours. How many hours do they take together?`, ans: t }; },
+  () => { const [m, t] = pick([[45, 60], [72, 90], [36, 48], [54, 60], [63, 90]]); return { text: `A student scores ${m} out of ${t}. What is the percentage score?`, ans: Math.round(m / t * 100) }; },
+  () => { const o = pick([500, 800, 1000, 1500]), d = pick([20, 25, 40]); return { text: `After a ${d}% discount, a shirt costs ₹${o * (100 - d) / 100}. What was the original price in ₹?`, ans: o }; }
+];
+function mathsQ() { const q = draw('maths', MATHS)(); q.sec = 45; q.label = "Verification question. 45 seconds:"; q.small = true; return q; }
+
+// 2) captcha
 function captchaQ() {
   const chars = 'ABCDEFGHJKLMNPQRTUVWXYZ2346789'; let code = '';
   for (let i = 0; i < 5; i++) code += chars[rnd(chars.length)];
   return { captcha: code, label: "Verification: type the characters you see (case doesn't matter):", sec: 30, accept: [code.toLowerCase()] };
 }
-function quickQ() {
-  const word = pick(['chatbot', 'gatekeeper', 'verify', 'human', 'banana', 'purple']);
-  const list = [
-    { text: 'What color do you get by mixing blue and yellow?', accept: ['green'] },
-    { text: 'What color is a ripe banana?', accept: ['yellow'] },
-    { text: 'What color is the sky on a clear sunny day?', accept: ['blue'] },
-    { text: 'What color are fresh grass and most leaves?', accept: ['green'] },
-    { text: 'What color do you get mixing red and white?', accept: ['pink'] },
-    { text: `Type the word "${word}" backwards:`, accept: [[...word].reverse().join('')] },
-    { text: `How many letters are in the word "${word}"? (just the number)`, accept: [String(word.length)] },
-    { text: `What is the 3rd letter of the word "${word}"?`, accept: [word[2]] }
-  ];
-  const q = pick(list); q.label = "Verification question. You have 30 seconds:"; q.sec = 30; return q;
+// 3) spot the odd one out (click it)
+const LOOKALIKES = [['😀', '😃'], ['🌕', '🌝'], ['🍅', '🍎'], ['🐶', '🐕'], ['🔵', '🟦'], ['🟥', '🟧'], ['🐱', '😺'], ['🍋', '🟡'], ['⭐', '🌟'], ['💙', '💜']];
+function spotQ() {
+  const [base, odd] = draw('spot', LOOKALIKES).slice().sort(() => Math.random() - .5);
+  return { spot: { base, odd, idx: rnd(16) }, label: "Spot the odd one out. Click it:", sec: 30, text: 'spot the odd one out' };
 }
-function verifyQ() { const t = rnd(10); return t < 4 ? wordProblem() : t < 7 ? captchaQ() : quickQ(); }
-function isCorrect(q, v) {
-  if (q.accept) return q.accept.includes(v.trim().toLowerCase());
-  return /\d/.test(v) && Number(v.replace(/[^0-9.\-]/g, '')) === q.ans;
+// 4) capitals
+const CAPITALS = [['France', 'paris'], ['Japan', 'tokyo'], ['Australia', 'canberra'], ['Canada', 'ottawa'], ['Brazil', 'brasilia'], ['Egypt', 'cairo'], ['Italy', 'rome'], ['Germany', 'berlin'], ['Spain', 'madrid'], ['Turkey', 'ankara'], ['Kenya', 'nairobi'], ['Argentina', 'buenos aires'], ['Thailand', 'bangkok'], ['Switzerland', 'bern', 'berne'], ['New Zealand', 'wellington'], ['Nepal', 'kathmandu'], ['Pakistan', 'islamabad'], ['Norway', 'oslo']];
+function capitalQ() { const [c, ...a] = draw('capital', CAPITALS); return { text: `What is the capital of ${c}?`, label: "Verification question. 30 seconds:", sec: 30, accept: a }; }
+// 5) trivia / fun facts
+const TRIVIA = [
+  ['How many legs does a spider have?', '8', 'eight'], ['Which planet is known as the Red Planet?', 'mars'], ['How many continents are there on Earth?', '7', 'seven'],
+  ['Which is the largest ocean on Earth?', 'pacific', 'pacific ocean'], ['What is the chemical symbol for gold?', 'au'], ['How many hours are there in a week?', '168'],
+  ['Which animal is called the king of the jungle?', 'lion'], ['What is the hardest natural substance?', 'diamond'], ['How many sides does a hexagon have?', '6', 'six'],
+  ['Which gas do plants absorb from the air for photosynthesis?', 'carbon dioxide', 'co2'], ['Which is the fastest land animal?', 'cheetah'], ['How many bones does an adult human body have?', '206'],
+  ['What is the largest planet in our solar system?', 'jupiter'], ['How many minutes are there in a day?', '1440']
+];
+function triviaQ() { const [t, ...a] = draw('trivia', TRIVIA); return { text: t, label: "Verification question. 30 seconds:", sec: 30, accept: a }; }
+// 6) colours
+const COLORS = [['What colour do you get by mixing blue and yellow?', 'green'], ['What colour do you get by mixing red and white?', 'pink'], ['What colour is a ripe banana?', 'yellow'], ['What colour is the sky on a clear sunny day?', 'blue'], ['What colour do you get by mixing red and yellow?', 'orange'], ['What colour is a ripe tomato?', 'red']];
+function colorQ() { const [t, a] = draw('color', COLORS); return { text: t, label: "Verification question. 30 seconds:", sec: 30, accept: [a] }; }
+// 7) sequences
+const SEQS = [['2, 6, 18, 54, ?', 162], ['3, 6, 12, 24, ?', 48], ['1, 4, 9, 16, ?', 25], ['5, 10, 20, 40, ?', 80], ['2, 3, 5, 8, 12, ?', 17], ['1, 1, 2, 3, 5, 8, ?', 13], ['7, 14, 28, 56, ?', 112], ['100, 91, 82, 73, ?', 64]];
+function seqQ() { const [t, a] = draw('seq', SEQS); return { text: `What comes next? ${t}`, label: "Pattern check. 30 seconds:", sec: 30, accept: [String(a)] }; }
+// 8) word play
+function wordQ() {
+  const word = draw('word', ['chatbot', 'gatekeeper', 'verify', 'human', 'banana', 'purple', 'scratch', 'unlock']);
+  const k = rnd(3);
+  const q = k === 0 ? { text: `Type the word "${word}" backwards:`, accept: [[...word].reverse().join('')] }
+          : k === 1 ? { text: `How many letters are in the word "${word}"?`, accept: [String(word.length)] }
+          : { text: `What is the 3rd letter of the word "${word}"?`, accept: [word[2]] };
+  q.label = "Verification question. 30 seconds:"; q.sec = 30; return q;
+}
+
+const TYPES = { captcha: captchaQ, spot: spotQ, capital: capitalQ, trivia: triviaQ, color: colorQ, seq: seqQ, word: wordQ, maths: mathsQ };
+
+// First question of a session is always mental maths; after that, a different kind every time.
+function nextVerifyQ() {
+  let type;
+  if (S.qCount === 0) type = 'maths';
+  else {
+    let pool = Object.keys(TYPES).filter(t => !S.usedTypes.includes(t) && t !== S.lastType);
+    if (!pool.length) { S.usedTypes = []; pool = Object.keys(TYPES).filter(t => t !== S.lastType); }
+    type = pick(pool);
+  }
+  S.usedTypes.push(type); S.lastType = type; S.qCount++;
+  const q = TYPES[type](); q.type = type; return q;
 }
 function babyQ() { const a = 1 + rnd(9), b = 1 + rnd(9); return { text: `${a} + ${b}`, ans: a + b }; }
+function isCorrect(q, v) {
+  if (q.accept) return q.accept.map(norm).includes(norm(v));
+  return /\d/.test(v) && Number(v.replace(/[^0-9.\-]/g, '')) === q.ans;
+}
 
 const STAGES = {
-  q1:   { gen: verifyQ,     sec: 40,   label: "Verification question. You have 40 seconds:" },
+  q1:   { gen: nextVerifyQ, sec: 40,   label: "Verification question:" },
   add:  { gen: babyQ,       sec: null, label: "Hmm. Let's lower the bar. Take your time:" },
   zero: { gen: () => ({ text: "0", ans: 0 }), sec: null, label: "Last attempt. Just type the number below:" }
 };
@@ -230,29 +278,45 @@ async function askStage(stage) {
       s.style.cssText = `display:inline-block;transform:rotate(${rnd(40) - 20}deg) translateY(${rnd(8) - 4}px);color:${pick(['#4f7bff', '#8b5cf6', '#ff4f9a', '#1a1240'])}`;
       big.appendChild(s);
     });
+  } else if (q.spot) {
+    big.style.cssText = 'display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0';
+    for (let i = 0; i < 16; i++) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = i === q.spot.idx ? q.spot.odd : q.spot.base;
+      b.style.cssText = 'font-size:28px;padding:6px 0;background:#fff;border:2px solid var(--ink);border-radius:8px;cursor:pointer;line-height:1.2';
+      b.onclick = () => { if (S.stage !== stage) return; S.stage = 'busy'; i === q.spot.idx ? passStage(stage) : failStage(stage, false, 'clicked the wrong one'); };
+      big.appendChild(b);
+    }
   } else {
     big.textContent = stage === 'zero' ? 'type 0' : stage === 'add' ? q.text + ' = ?' : q.text;
-    if (stage === 'q1') { big.style.fontSize = '22px'; big.style.fontFamily = "'Patrick Hand',cursive"; big.style.letterSpacing = '0'; }
+    if (stage === 'q1') { big.style.fontSize = q.small ? '21px' : '26px'; big.style.fontFamily = "'Patrick Hand',cursive"; big.style.letterSpacing = '0'; big.style.lineHeight = '1.2'; }
   }
   m.append(l, big);
   const sec = q.sec || cfg.sec;
   if (sec) startTimer(m, sec, () => failStage(stage, true));
-  setInput(true, stage === 'zero' ? 'type 0' : q.accept || q.captcha ? 'your answer' : 'your answer (just the number)');
+  if (q.spot) setInput(false, 'click the odd one out');
+  else setInput(true, stage === 'zero' ? 'type 0' : (q.accept || q.captcha) ? 'your answer' : 'your answer (just the number)');
 }
-async function failStage(stage, timedOut) {
+function questionLabel(q) { return q.text || (q.captcha ? 'a captcha' : 'a quiz question'); }
+async function failStage(stage, timedOut, given) {
   clearTimer(); setInput(false); S.stage = 'busy';
   if (stage === 'zero') {
     await bot(GIVE_UP, 'roast');
     return reveal();
   }
-  await bot((timedOut ? "Too slow! " : "Nope. ") + pick(ROASTS), 'roast');
+  const roast = llm('roast', timedOut ? '' : (given || ''), { question: questionLabel(S.cur) }).then(r => r || ((timedOut ? "Too slow! " : "Nope. ") + pick(ROASTS)));
+  await bot(roast, 'roast', 900);
   askStage(NEXT[stage]);
 }
 async function passStage(stage) {
   clearTimer(); setInput(false); S.stage = 'busy';
   await bot(stage === 'zero' ? "You typed a zero. Impressive restraint." : "Correct. Don't let it go to your head.", '', 800);
-  const m = await bot("Almost there. Scratch the card and find YES to unlock your answer.", '', 900);
-  scratchCard(m);
+  if (!S.scratched) {                      // the scratch card only appears once per session
+    S.scratched = true;
+    const m = await bot("Almost there. Scratch the card and find YES to unlock your answer.", '', 900);
+    return scratchCard(m);
+  }
+  await bot("Fine, you've earned it. Here it comes.", '', 700);
+  reveal();
 }
 
 /* ---------- scratch card ---------- */
@@ -326,7 +390,7 @@ async function reveal() {
 }
 
 /* ---------- confirm dialog ---------- */
-// send:true sends the message, send:false cancels it. dead:true is a decoy button that does nothing.
+// 1 = sends the message, 0 = cancels it (text goes back in the box), 'dead' = decoy button
 const CONFIRMS = [
   { t: "Are you sure you want to send this message?", o: [["Yes", 1], ["Haan", 1], ["No, I'm just kidding", 0]] },
   { t: "Really, really sure?", o: [["Yes", 1], ["Pakka haan", 1], ["Let me think...", 0]] },
@@ -359,25 +423,26 @@ $('#form').addEventListener('submit', async e => {
   const v = inp.value.trim(); if (!v) return;
   if (S.stage === 'idle') {
     setInput(false); inp.value = '';
-    const local = localReply(v);
-    if (local) {                               // greetings, swearing, small talk: no gate, no search
+    const kind = classify(v);
+    if (kind) {                                // greetings, swearing, small talk: creative LLM reply, no quiz, no search
       addMsg('user', v);
-      await bot(local, /Mesa/.test(local) ? 'roast' : '', 700);
+      const reply = llm(kind, v, {}).then(r => r || pick(FALLBACK[kind]));
+      await bot(reply, kind === 'curse' ? 'roast' : '', 700);
       return setInput(true, 'ask me anything');
     }
     if (!(await confirmSend())) {              // "just kidding": not sent, text goes back in the box
       inp.value = v; return setInput(true, 'ask me anything');
     }
-    S.query = v; addMsg('user', v);
+    addMsg('user', v);
     S.pending = fetchAnswer(v);                // fetch in the background while they sweat
     await bot("Before I answer, a quick security check. Humans only.", '', 800);
     return askStage('q1');
   }
   const st = S.stage;
-  if (!STAGES[st]) return;
+  if (!STAGES[st] || (S.cur && S.cur.spot)) return;
   inp.value = '';
   addMsg('user', v);
-  if (isCorrect(S.cur, v)) passStage(st); else failStage(st, false);
+  if (isCorrect(S.cur, v)) passStage(st); else failStage(st, false, v);
 });
 
 (async () => {
