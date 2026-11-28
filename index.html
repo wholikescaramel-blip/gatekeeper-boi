@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WorstBot - Math Before Answers</title>
+<title>Gatekeeper - Ask me anything</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@400;700&family=Patrick+Hand&display=swap" rel="stylesheet">
 <style>
@@ -37,25 +37,19 @@ header small{font-family:'JetBrains Mono',monospace;font-size:11px;color:#555;di
 .strip .fill{position:absolute;inset:0;background:linear-gradient(90deg,var(--blue),var(--purple));transform-origin:left;transition:transform linear}
 .strip.low .fill{background:var(--red)}
 .strip-label{font-family:'JetBrains Mono',monospace;font-size:11px;margin-top:3px;display:flex;justify-content:space-between}
-/* court */
-.court{position:relative;height:210px;margin-top:10px;background:#fff;border:3px solid var(--ink);touch-action:none;user-select:none;overflow:hidden}
-.zone{position:absolute;top:0;height:64px;display:grid;place-items:center;font-family:Anton,Impact,sans-serif;font-size:22px;border-right:3px solid var(--ink);border-bottom:3px solid var(--ink)}
-.z-yes{left:2%;width:14.5%;background:#c9b8ff}
-.z-half{left:16.5%;width:20%;background:#9cc0ff;font-size:18px}
-.z-no{left:36.5%;width:36.5%;background:var(--red);color:#fff}
-.z-wall{left:73%;width:27%;background:repeating-linear-gradient(45deg,#ddd 0 8px,#bbb 8px 16px);border-right:0;font-size:12px;font-family:'JetBrains Mono',monospace;text-align:center}
-.ball{position:absolute;left:calc(55% - 24px);bottom:8px;width:48px;height:48px;font-size:40px;line-height:48px;text-align:center;cursor:grab;touch-action:none;user-select:none}
-.ball.fly{transition:transform .75s cubic-bezier(.2,.7,.4,1),opacity .3s .6s}
-.hint{position:absolute;left:0;right:0;bottom:60px;text-align:center;font-family:'JetBrains Mono',monospace;font-size:11px;color:#555;pointer-events:none}
+/* scratch card */
+.card{position:relative;width:100%;aspect-ratio:5/3;margin-top:10px;border:3px solid var(--ink);border-radius:10px;overflow:hidden;background:#fff;touch-action:none;user-select:none}
+.card .grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr)}
+.card .cell{display:grid;place-items:center;font-family:Anton,Impact,sans-serif;font-size:20px;letter-spacing:1px;border:2px dashed #c9b8ff;color:#6b5fa8;text-align:center;padding:2px}
+.card .cell.yes{background:#c9b8ff;color:var(--ink);font-size:30px}
+.card canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;transition:opacity .5s}
 /* input */
 form{display:flex;gap:10px;padding:12px;border-top:4px solid var(--ink);background:var(--cream)}
 input{flex:1;font-family:'JetBrains Mono',monospace;font-size:15px;padding:12px 16px;border:3px solid var(--ink);border-radius:999px;background:#fff;min-width:0}
 input:disabled{background:#ddd}
 button.send{width:50px;border-radius:50%;border:3px solid var(--ink);background:linear-gradient(135deg,var(--blue),var(--red));color:#fff;font-size:20px;cursor:pointer;box-shadow:3px 3px 0 var(--ink)}
 button.send:disabled{background:#bbb;cursor:not-allowed}
-.foot{font-family:'JetBrains Mono',monospace;font-size:10px;text-align:center;color:#666;padding:4px;background:var(--cream)}
-/* modal */
-.overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:9}
+.overlay{position:fixed;inset:0;background:rgba(26,18,64,.55);display:grid;place-items:center;z-index:9}
 .win{width:min(380px,92vw);background:var(--cream);border:3px solid var(--ink);box-shadow:8px 8px 0 var(--ink);transform:rotate(1deg)}
 .win .bar{background:var(--ink);color:#fff;font-family:'JetBrains Mono',monospace;font-size:12px;padding:6px 10px;display:flex;justify-content:space-between}
 .win .bar span:last-child{background:var(--red);padding:0 6px}
@@ -69,18 +63,15 @@ button.send:disabled{background:#bbb;cursor:not-allowed}
 <body>
 <div class="phone">
   <header>
-    <div class="avatar">&#9785;</div>
-    <div><h1>WorstBot</h1><small>online &middot; emotionally unavailable</small></div>
-    <div class="status">no signal &#10022; <b>2%</b></div>
+    <div class="avatar">&#9786;</div>
+    <div><h1>Gatekeeper</h1><small>online</small></div>
   </header>
   <div id="log"></div>
   <form id="form" autocomplete="off">
-    <input id="inp" placeholder="ask me anything (maths first)" maxlength="200">
+    <input id="inp" placeholder="ask me anything" maxlength="200">
     <button class="send" id="sendBtn" type="submit" aria-label="send">&#10148;</button>
   </form>
-  <div class="foot" id="foot">9 cookies accepted &middot; 0 asked</div>
 </div>
-
 <script>
 const $ = s => document.querySelector(s);
 const log = $('#log'), inp = $('#inp'), sendBtn = $('#sendBtn');
@@ -88,13 +79,12 @@ const rnd = n => Math.floor(Math.random() * n);
 const pick = a => a[rnd(a.length)];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-let S = { stage: 'idle', query: '', pending: null, timer: null, answer: null, accepted: 9 };
+let S = { stage: 'idle', query: '', pending: null, timer: null, cur: null };
 
 /* ---------- copy ---------- */
 const ROASTS = [
   "Wow. My calculator just filed a complaint on your behalf.",
   "That answer was so wrong it came back around to confident.",
-  "Mental maths? More like mental... well, you finish it.",
   "Your brain buffered and then gave up. Respect, honestly.",
   "Even the wall clock is embarrassed for you.",
   "Bold strategy: be wrong, but fast. Mostly wrong.",
@@ -103,20 +93,37 @@ const ROASTS = [
 const GIVE_UP = "Alright, whatever you say, math_genius. Here's your answer.";
 const NO_DATA = [
   "I searched everywhere and the internet just shrugged. That question is more complicated than a human, and I don't have that data yet.",
-  "Plot twist: I don't have that info yet. Even I have limits, and I'm a bot that makes you do maths first.",
+  "Plot twist: I don't have that info yet. Even I have limits, and I'm a very selective bot.",
   "My sources came back with 'new phone, who dis'. No reliable data on that yet, so I won't make something up."
 ];
-const FACTS = [
-  "Fun fact: pro shooters keep a 45 degree arc because a higher arc gives the ball a bigger target to drop into.",
-  "Fun fact: BEEF is how coaches teach shooting: Balance, Eyes on the rim, Elbow under the ball, Follow-through.",
-  "Fun fact: backspin on a good shot softens the bounce off the rim, so near misses sometimes still drop in.",
-  "Fun fact: players practice thousands of free throws, and the flick of the wrist at the end matters more than raw power."
+const NOPE_CELLS = ["NO", "NOPE", "NOT HERE", "HAHA NO", "TRY AGAIN", "NOT TODAY", "SO CLOSE", "NAH"];
+const GREETINGS = [
+  "Hi! (such a silly thing to type!) Ask me something real.",
+  "Hello! Groundbreaking opening. Now ask an actual question.",
+  "Hey! Bold of you to open with that. Go on, what do you actually want to know?"
 ];
-const SKILL_ROASTS = [
-  "That throw had the aim of a Wi-Fi signal in my house.",
-  "The hoop didn't even flinch. Neither did I. We're both unimpressed.",
-  "I've seen better shots from a paper ball and a dustbin. Painful."
+const CURSES = [
+  "We understand Mesa frustrates you. Deep breath. Now ask me something I can actually help with.",
+  "Whoa. We understand Mesa frustrates you, but let's keep it classy. What's your actual question?",
+  "Noted: Mesa is stressful. Now, anything I can help with, minus the language?"
 ];
+const SMALLTALK = [
+  [/^(thanks?|thank you|thx|ty)\b/i, "You're welcome! (you haven't even gotten an answer yet, but sure.)"],
+  [/^(ok+|okay|k|cool|nice|lol|lmao|haha+|hmm+)\b/i, "Glad one of us is amused. Ask me something."],
+  [/^(bye|goodbye|cya|see ya)\b/i, "Leaving already? Rude. Fine. Bye."],
+  [/\b(how are you|how r u|whats up|what's up|wassup|who are you|what are you)\b/i, "I'm the gatekeeper. My feelings are strictly confidential. Ask me something."],
+  [/^(test|testing)$/i, "Test received. Test passed. Now ask a real question."]
+];
+const GREET_RE = /^(hi+|hii+|hello+|hey+|heyy+|yo+|sup|hola|namaste|howdy|hiya|good (morning|evening|afternoon|night)|gm)\b/i;
+const CURSE_RE = /\b(fuck\w*|shit\w*|bitch\w*|asshole|bastard|damn|crap\w*|wtf|stfu|dumbass|idiot|stupid|bullshit|screw (you|this))\b/i;
+
+function localReply(text) {
+  const t = text.trim(), words = t.split(/\s+/).length;
+  if (CURSE_RE.test(t) && words <= 8) return pick(CURSES);
+  if (GREET_RE.test(t) && words <= 3) return pick(GREETINGS);
+  if (words <= 6) for (const [re, r] of SMALLTALK) if (re.test(t)) return r;
+  return null;
+}
 
 /* ---------- ui helpers ---------- */
 function scroll() { log.scrollTop = log.scrollHeight; }
@@ -130,7 +137,7 @@ function addMsg(who, text, cls = '') {
 async function bot(text, cls = '', delay = 900) {
   const t = document.createElement('div');
   t.className = 'typing';
-  t.innerHTML = '<i></i><i></i><i></i> typing since 3 hrs ago';
+  t.innerHTML = '<i></i><i></i><i></i> typing';
   log.appendChild(t); scroll();
   await sleep(delay);
   t.remove();
@@ -146,7 +153,7 @@ function startTimer(msgEl, sec, onTimeout) {
   const fill = document.createElement('div'); fill.className = 'fill'; strip.appendChild(fill);
   const lab = document.createElement('div'); lab.className = 'strip-label';
   const left = document.createElement('span'); left.textContent = sec + 's';
-  lab.append(left, document.createTextNode('tick tock, genius'));
+  lab.append(left, document.createTextNode('tick tock'));
   msgEl.append(strip, lab);
   requestAnimationFrame(() => requestAnimationFrame(() => {
     fill.style.transitionDuration = sec + 's'; fill.style.transform = 'scaleX(0)';
@@ -166,106 +173,100 @@ function clearTimer() {
   S.timer = null;
 }
 
-/* ---------- maths ---------- */
-function mentalQ() {
-  const t = rnd(5);
-  if (t === 0) { const a = 11 + rnd(9), b = 6 + rnd(4); return { text: `${a} × ${b}`, ans: a * b }; }
-  if (t === 1) { const p = pick([10, 20, 25, 50]), b = pick([40, 60, 80, 120, 160]); return { text: `${p}% of ${b}`, ans: p * b / 100 }; }
-  if (t === 2) { const a = 20 + rnd(60), b = 20 + rnd(60), c = 5 + rnd(15); return { text: `${a} + ${b} − ${c}`, ans: a + b - c }; }
-  if (t === 3) { const a = 12 + rnd(14); return { text: `${a}²`, ans: a * a }; }
-  const b = 6 + rnd(7), r = 5 + rnd(15); return { text: `${b * r} ÷ ${b}`, ans: r };
+/* ---------- questions ---------- */
+function wordProblem() {
+  const t = rnd(6);
+  if (t === 0) { const c = pick([200, 400, 500, 800]), p = pick([10, 20, 25, 50]); return { text: `A shopkeeper buys a bag for ₹${c} and sells it for ₹${c * (100 + p) / 100}. What is the profit percentage?`, ans: p }; }
+  if (t === 1) { const c = pick([200, 400, 500, 800]), p = pick([10, 20, 25, 50]); return { text: `A phone bought for ₹${c} is sold at a loss for ₹${c * (100 - p) / 100}. What is the loss percentage?`, ans: p }; }
+  if (t === 2) { const sp = pick([40, 45, 50, 60, 80]), h = pick([2, 3, 4, 5]); return { text: `A train covers ${sp * h} km in ${h} hours. What is its speed in km/h?`, ans: sp }; }
+  if (t === 3) { const sp = pick([30, 40, 50, 60]), h = pick([2, 3, 4, 5]); return { text: `A cyclist rides at ${sp} km/h for ${h} hours. How many km does the cyclist cover?`, ans: sp * h }; }
+  if (t === 4) { const n = pick([40, 60, 80, 120, 200]), p = pick([25, 40, 50, 60, 75]); return { text: `In a class of ${n} students, ${p}% are girls. How many boys are there?`, ans: n - n * p / 100 }; }
+  const c = pick([400, 500, 800, 1000, 2000]), p = pick([10, 20, 25, 50]); return { text: `A ₹${c} jacket has a ${p}% discount. What is the selling price in ₹?`, ans: c - c * p / 100 };
 }
-function addQ() { const a = 1 + rnd(9), b = 1 + rnd(9); return { text: `${a} + ${b}`, ans: a + b }; }
+function babyQ() { const a = 1 + rnd(9), b = 1 + rnd(9); return { text: `${a} + ${b}`, ans: a + b }; }
 
 const STAGES = {
-  q1:   { gen: mentalQ, sec: 25, label: "Question 1: answer in 25 seconds or live with it." },
-  q2:   { gen: mentalQ, sec: 25, label: "Round 2. Another one. Same 25 seconds." },
-  add:  { gen: addQ,    sec: 15, label: "Fine. Baby maths. Simple addition, 15 seconds." },
-  zero: { gen: () => ({ text: "0", ans: 0 }), sec: 10, label: "Last chance. Just type the number below, 10 seconds." }
+  q1:   { gen: wordProblem, sec: 40,   label: "Verification question. You have 40 seconds:" },
+  add:  { gen: babyQ,       sec: null, label: "Hmm. Let's lower the bar. Take your time:" },
+  zero: { gen: () => ({ text: "0", ans: 0 }), sec: null, label: "Last attempt. Just type the number below:" }
 };
-const NEXT = { q1: 'q2', q2: 'add', add: 'zero' };
+const NEXT = { q1: 'add', add: 'zero' };
 
 async function askStage(stage) {
   S.stage = stage; setInput(false);
   const cfg = STAGES[stage], q = cfg.gen(); S.cur = q;
   const m = await bot(null, '', 800);
-  m.innerHTML = '';
   const l = document.createElement('div'); l.textContent = cfg.label;
-  const big = document.createElement('div'); big.className = 'q'; big.textContent = stage === 'zero' ? 'type 0' : q.text + ' = ?';
+  const big = document.createElement('div'); big.className = 'q';
+  big.textContent = stage === 'zero' ? 'type 0' : stage === 'q1' ? q.text : q.text + ' = ?';
+  if (stage === 'q1') { big.style.fontSize = '22px'; big.style.fontFamily = "'Patrick Hand',cursive"; big.style.letterSpacing = '0'; }
   m.append(l, big);
-  startTimer(m, cfg.sec, () => failStage(stage, true));
-  setInput(true, stage === 'zero' ? 'type 0' : 'your answer (numbers only)');
+  if (cfg.sec) startTimer(m, cfg.sec, () => failStage(stage, true));
+  setInput(true, stage === 'zero' ? 'type 0' : 'your answer (just the number)');
 }
 async function failStage(stage, timedOut) {
-  clearTimer(); setInput(false);
-  S.stage = 'busy';
+  clearTimer(); setInput(false); S.stage = 'busy';
   if (stage === 'zero') {
-    await bot(timedOut ? "Time's up, and so is my patience. " + GIVE_UP : GIVE_UP, 'roast');
-    return reveal(true);
+    await bot(GIVE_UP, 'roast');
+    return reveal();
   }
   await bot((timedOut ? "Too slow! " : "Nope. ") + pick(ROASTS), 'roast');
   askStage(NEXT[stage]);
 }
 async function passStage(stage) {
   clearTimer(); setInput(false); S.stage = 'busy';
-  await bot(stage === 'zero' ? "You typed a zero. Impressive restraint. Moving on." : "Correct. Don't let it go to your head, it's a small head.", '', 800);
-  await bot("Do you REALLY want the answer? Prove it: flick the basketball at one of the boxes. YES gets you the answer, the middle is a coin flip, and NO... is NO.", '', 900).then(m => court(m, 1));
+  await bot(stage === 'zero' ? "You typed a zero. Impressive restraint." : "Correct. Don't let it go to your head.", '', 800);
+  const m = await bot("Almost there. Scratch the card and find YES to unlock your answer.", '', 900);
+  scratchCard(m);
 }
 
-/* ---------- basketball ---------- */
-function court(msg, round) {
-  S.stage = 'throw'; setInput(false, 'throw the ball, do not type');
-  const c = document.createElement('div'); c.className = 'court';
-  c.innerHTML = '<div class="zone z-yes">YES</div><div class="zone z-half">50%</div><div class="zone z-no">NO</div><div class="zone z-wall">wall</div><div class="hint">flick the ball upward &#8593;</div><div class="ball">&#127936;</div>';
-  msg.appendChild(c); scroll();
-  const ball = c.querySelector('.ball'), hint = c.querySelector('.hint');
-  let pts = [], dragging = false, dx = 0, dy = 0, sx = 0, sy = 0;
-  ball.addEventListener('pointerdown', e => { ball.setPointerCapture(e.pointerId); dragging = true; sx = e.clientX; sy = e.clientY; pts = [{ x: e.clientX, y: e.clientY, t: performance.now() }]; });
-  ball.addEventListener('pointermove', e => {
-    if (!dragging) return;
-    dx = e.clientX - sx; dy = e.clientY - sy;
-    ball.style.transform = `translate(${dx}px,${dy}px)`;
-    pts.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (pts.length > 6) pts.shift();
-  });
-  ball.addEventListener('pointerup', async e => {
-    if (!dragging) return; dragging = false;
-    const a = pts[0], b = pts[pts.length - 1], dt = Math.max(b.t - a.t, 1);
-    const vx = (b.x - a.x) / dt, vy = (b.y - a.y) / dt;
-    if (vy > -0.3) { ball.style.transform = ''; hint.textContent = "that was a pat, not a throw. flick it upward, faster."; return; }
-    ball.style.pointerEvents = 'none';
-    const W = c.clientWidth, H = c.clientHeight;
-    const ballCx = ball.offsetLeft + 24;
-    const f = (ballCx + dx + (vx / -vy) * H * 0.8 + (Math.random() * 14 - 7)) / W;
-    const clamped = Math.min(Math.max(f, -0.05), 1.05);
-    ball.classList.add('fly');
-    ball.style.transform = `translate(${clamped * W - ballCx}px,${-(H - 90)}px) scale(.7)`;
-    await sleep(850);
-    const zone = f < 0 || f > 1 ? 'miss' : f < 0.165 ? 'yes' : f < 0.365 ? 'half' : f < 0.73 ? 'no' : 'miss';
-    resolveThrow(zone, round);
-  });
-}
-async function resolveThrow(zone, round) {
-  S.stage = 'busy';
-  let win = zone === 'yes';
-  if (zone === 'half') { win = Math.random() < 0.5; await bot(win ? "Coin flip says... YES. Luck, not skill." : "Coin flip says... nope.", '', 700); }
-  if (zone === 'miss') await bot("Airball. You hit the wall, I assume you were aiming at it.", '', 700);
-  if (round === 1) {
-    if (win) { await bot("Nothing but net. Fine, you earned it.", '', 700); return reveal(false); }
-    await bot(pick(SKILL_ROASTS), 'roast');
-    await bot(pick(FACTS), '', 900);
-    if (S.pending) {
-      const a = await S.pending;
-      if (a && !a.noData) {
-        const first = cleanText(a.text).split(/(?<=[.!?])\s/)[0].slice(0, 160);
-        const m = await bot('Here is a teaser of the answer: "' + first + '..." Throw again to unlock the full thing.', '', 900);
-        return court(m, 2);
-      }
-    }
-    return reveal(false);
+/* ---------- scratch card ---------- */
+function scratchCard(msg) {
+  S.stage = 'scratch'; setInput(false, 'scratch the card');
+  const W = 500, H = 300, cols = 3, cw = W / cols, ch = H / 2;
+  const yesIdx = rnd(6);
+  const card = document.createElement('div'); card.className = 'card';
+  const grid = document.createElement('div'); grid.className = 'grid';
+  const nopes = [...NOPE_CELLS].sort(() => Math.random() - .5);
+  for (let i = 0; i < 6; i++) {
+    const c = document.createElement('div');
+    c.className = 'cell' + (i === yesIdx ? ' yes' : '');
+    c.textContent = i === yesIdx ? 'YES' : nopes.pop();
+    grid.appendChild(c);
   }
-  // round 2: whatever happens, they get the full answer
-  await bot(win ? "Finally. Take your answer." : "Still terrible, but you've suffered enough. Full answer incoming.", '', 700);
-  reveal(false);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  card.append(grid, cv); msg.appendChild(card); scroll();
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#6ea0ff'); g.addColorStop(.5, '#b58cff'); g.addColorStop(1, '#ff7ab8');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.font = 'bold 22px monospace'; ctx.textAlign = 'center';
+  for (let y = 30; y < H; y += 46) for (let x = (y / 46) % 2 ? 40 : 90; x < W; x += 100) ctx.fillText('scratch', x, y);
+  ctx.globalCompositeOperation = 'destination-out'; ctx.lineWidth = 34; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const yx = (yesIdx % cols) * cw, yy = Math.floor(yesIdx / cols) * ch;
+  let down = false, last = null, lastCheck = 0, done = false;
+  const pos = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
+  const cleared = () => {
+    const d = ctx.getImageData(yx + 8, yy + 8, cw - 16, ch - 16).data; let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 40) n++;
+    return n / (d.length / 4);
+  };
+  const check = async () => {
+    if (done || cleared() < 0.6) return;
+    done = true; cv.style.opacity = 0; cv.style.pointerEvents = 'none';
+    await sleep(600);
+    S.stage = 'busy';
+    await bot("There it is. YES. Took you long enough.", '', 700);
+    reveal();
+  };
+  cv.addEventListener('pointerdown', e => { down = true; cv.setPointerCapture(e.pointerId); last = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(last.x + .1, last.y); ctx.stroke(); });
+  cv.addEventListener('pointermove', e => {
+    if (!down || done) return;
+    const p = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p;
+    const now = performance.now(); if (now - lastCheck > 150) { lastCheck = now; check(); }
+  });
+  const up = () => { down = false; check(); };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 }
 
 /* ---------- answer ---------- */
@@ -285,8 +286,8 @@ async function reveal() {
     }
   }
   S.pending = null; S.stage = 'idle';
-  await bot("Anything else? You know the drill: maths first.", '', 600);
-  setInput(true, 'ask me anything (maths first)');
+  await bot("Anything else you'd like to know?", '', 600);
+  setInput(true, 'ask me anything');
 }
 
 /* ---------- confirm dialog ---------- */
@@ -305,11 +306,16 @@ $('#form').addEventListener('submit', async e => {
   const v = inp.value.trim(); if (!v) return;
   if (S.stage === 'idle') {
     setInput(false); inp.value = '';
+    const local = localReply(v);
+    if (local) {                               // greetings, swearing, small talk: no gate, no search
+      addMsg('user', v);
+      await bot(local, /Mesa/.test(local) ? 'roast' : '', 700);
+      return setInput(true, 'ask me anything');
+    }
     await confirmSend();
     S.query = v; addMsg('user', v);
-    $('#foot').textContent = (++S.accepted) + ' cookies accepted · ' + (S.accepted - 9) + ' asked';
-    S.pending = fetchAnswer(v);               // fetch in the background while they sweat
-    await bot("Before I answer: a quick warm-up. Brains first, answers later.", '', 800);
+    S.pending = fetchAnswer(v);                // fetch in the background while they sweat
+    await bot("Before I answer, a quick security check. Humans only.", '', 800);
     return askStage('q1');
   }
   const st = S.stage;
@@ -322,8 +328,8 @@ $('#form').addEventListener('submit', async e => {
 
 (async () => {
   setInput(false);
-  await bot("Hi. I'm WorstBot. Ask me literally anything. First you'll do some mental maths, because I'm like that.", '', 700);
-  setInput(true, 'ask me anything (maths first)');
+  await bot("Hi, I'm Gatekeeper. Ask me anything.", '', 700);
+  setInput(true, 'ask me anything');
 })();
 </script>
 </body>
