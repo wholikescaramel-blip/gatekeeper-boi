@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorstBot - Math Before Answers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@400;700&family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+:root{--cream:#efeaff;--ink:#1a1240;--lime:#b9a6ff;--red:#ff4f9a;--paper:#fbfaff;--blue:#4f7bff;--purple:#8b5cf6}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:linear-gradient(120deg,#cfe0ff,#e7d2ff,#ffd3ea,#cfe0ff);background-size:300% 300%;animation:drift 24s ease-in-out infinite;font-family:'Patrick Hand',cursive;color:var(--ink);display:flex;justify-content:center;align-items:center}
+.phone{border-radius:22px;width:min(520px,100vw);height:min(880px,100dvh);background:var(--paper);border:4px solid var(--ink);display:flex;flex-direction:column;box-shadow:10px 10px 0 var(--ink);overflow:hidden;transform:rotate(-.4deg)}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:4px solid var(--ink);background:var(--cream)}
+.avatar{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--red));color:#fff;display:grid;place-items:center;font-size:24px}
+header h1{font-family:Anton,Impact,sans-serif;font-weight:400;font-size:26px;margin:0;letter-spacing:.5px}
+header small{font-family:'JetBrains Mono',monospace;font-size:11px;color:#555;display:block}
+.status{margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:11px;text-align:right;color:#555}
+.status b{color:var(--red)}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+.msg{max-width:84%;padding:10px 14px;font-size:20px;line-height:1.25;border:3px solid var(--ink);word-wrap:break-word;animation:pop .18s ease-out}
+.msg.bot{align-self:flex-start;background:var(--cream);box-shadow:5px 5px 0 var(--ink);border-radius:6px 18px 18px 18px}
+.msg.user{align-self:flex-end;background:linear-gradient(135deg,var(--blue),var(--purple));color:#fff;border-radius:18px 6px 18px 18px}
+.msg .hl{background:#c9b8ff;padding:0 4px}
+.msg .meta{font-family:'JetBrains Mono',monospace;font-size:11px;color:#666;margin-top:6px}
+.msg.roast{background:linear-gradient(135deg,#ff4f9a,#ff7ab8);color:#fff}
+.msg .q{font-family:Anton,Impact,sans-serif;font-size:34px;letter-spacing:1px;margin:2px 0}
+@keyframes drift{0%,100%{background-position:0 50%}50%{background-position:100% 50%}}
+@keyframes pop{from{transform:scale(.92);opacity:0}to{transform:scale(1);opacity:1}}
+.typing{align-self:flex-start;background:var(--paper);border:3px solid var(--ink);padding:8px 12px;box-shadow:4px 4px 0 var(--ink);border-radius:14px;font-family:'JetBrains Mono',monospace;font-size:12px;color:#555}
+.typing i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ink);margin-right:4px;opacity:.3;animation:dot 1.4s infinite}
+.typing i:nth-child(2){animation-delay:.25s}.typing i:nth-child(3){animation-delay:.5s}
+@keyframes dot{50%{opacity:1}}
+/* timer strip */
+.strip{height:12px;background:#ccc;border:2px solid var(--ink);margin-top:8px;position:relative;overflow:hidden}
+.strip .fill{position:absolute;inset:0;background:linear-gradient(90deg,var(--blue),var(--purple));transform-origin:left;transition:transform linear}
+.strip.low .fill{background:var(--red)}
+.strip-label{font-family:'JetBrains Mono',monospace;font-size:11px;margin-top:3px;display:flex;justify-content:space-between}
+/* court */
+.court{position:relative;height:210px;margin-top:10px;background:#fff;border:3px solid var(--ink);touch-action:none;user-select:none;overflow:hidden}
+.zone{position:absolute;top:0;height:64px;display:grid;place-items:center;font-family:Anton,Impact,sans-serif;font-size:22px;border-right:3px solid var(--ink);border-bottom:3px solid var(--ink)}
+.z-yes{left:2%;width:14.5%;background:#c9b8ff}
+.z-half{left:16.5%;width:20%;background:#9cc0ff;font-size:18px}
+.z-no{left:36.5%;width:36.5%;background:var(--red);color:#fff}
+.z-wall{left:73%;width:27%;background:repeating-linear-gradient(45deg,#ddd 0 8px,#bbb 8px 16px);border-right:0;font-size:12px;font-family:'JetBrains Mono',monospace;text-align:center}
+.ball{position:absolute;left:calc(55% - 24px);bottom:8px;width:48px;height:48px;font-size:40px;line-height:48px;text-align:center;cursor:grab;touch-action:none;user-select:none}
+.ball.fly{transition:transform .75s cubic-bezier(.2,.7,.4,1),opacity .3s .6s}
+.hint{position:absolute;left:0;right:0;bottom:60px;text-align:center;font-family:'JetBrains Mono',monospace;font-size:11px;color:#555;pointer-events:none}
+/* input */
+form{display:flex;gap:10px;padding:12px;border-top:4px solid var(--ink);background:var(--cream)}
+input{flex:1;font-family:'JetBrains Mono',monospace;font-size:15px;padding:12px 16px;border:3px solid var(--ink);border-radius:999px;background:#fff;min-width:0}
+input:disabled{background:#ddd}
+button.send{width:50px;border-radius:50%;border:3px solid var(--ink);background:linear-gradient(135deg,var(--blue),var(--red));color:#fff;font-size:20px;cursor:pointer;box-shadow:3px 3px 0 var(--ink)}
+button.send:disabled{background:#bbb;cursor:not-allowed}
+.foot{font-family:'JetBrains Mono',monospace;font-size:10px;text-align:center;color:#666;padding:4px;background:var(--cream)}
+/* modal */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:9}
+.win{width:min(380px,92vw);background:var(--cream);border:3px solid var(--ink);box-shadow:8px 8px 0 var(--ink);transform:rotate(1deg)}
+.win .bar{background:var(--ink);color:#fff;font-family:'JetBrains Mono',monospace;font-size:12px;padding:6px 10px;display:flex;justify-content:space-between}
+.win .bar span:last-child{background:var(--red);padding:0 6px}
+.win p{font-size:24px;margin:16px 14px 8px}
+.btns{display:flex;gap:10px;padding:8px 14px 16px}
+.btns button{font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;padding:8px 12px;border:2px solid var(--ink);background:#fff;cursor:pointer;box-shadow:3px 3px 0 var(--ink)}
+.btns button.yes{background:#c9b8ff}
+.btns button.cancel{text-decoration:line-through;color:#888;box-shadow:none;border-color:#999;cursor:not-allowed}
+</style>
+</head>
+<body>
+<div class="phone">
+  <header>
+    <div class="avatar">&#9785;</div>
+    <div><h1>WorstBot</h1><small>online &middot; emotionally unavailable</small></div>
+    <div class="status">no signal &#10022; <b>2%</b></div>
+  </header>
+  <div id="log"></div>
+  <form id="form" autocomplete="off">
+    <input id="inp" placeholder="ask me anything (maths first)" maxlength="200">
+    <button class="send" id="sendBtn" type="submit" aria-label="send">&#10148;</button>
+  </form>
+  <div class="foot" id="foot">9 cookies accepted &middot; 0 asked</div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const log = $('#log'), inp = $('#inp'), sendBtn = $('#sendBtn');
+const rnd = n => Math.floor(Math.random() * n);
+const pick = a => a[rnd(a.length)];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+let S = { stage: 'idle', query: '', pending: null, timer: null, answer: null, accepted: 9 };
+
+/* ---------- copy ---------- */
+const ROASTS = [
+  "Wow. My calculator just filed a complaint on your behalf.",
+  "That answer was so wrong it came back around to confident.",
+  "Mental maths? More like mental... well, you finish it.",
+  "Your brain buffered and then gave up. Respect, honestly.",
+  "Even the wall clock is embarrassed for you.",
+  "Bold strategy: be wrong, but fast. Mostly wrong.",
+  "I've seen goldfish do better. They had fewer exams, though."
+];
+const GIVE_UP = "Alright, whatever you say, math_genius. Here's your answer.";
+const NO_DATA = [
+  "I searched everywhere and the internet just shrugged. That question is more complicated than a human, and I don't have that data yet.",
+  "Plot twist: I don't have that info yet. Even I have limits, and I'm a bot that makes you do maths first.",
+  "My sources came back with 'new phone, who dis'. No reliable data on that yet, so I won't make something up."
+];
+const FACTS = [
+  "Fun fact: pro shooters keep a 45 degree arc because a higher arc gives the ball a bigger target to drop into.",
+  "Fun fact: BEEF is how coaches teach shooting: Balance, Eyes on the rim, Elbow under the ball, Follow-through.",
+  "Fun fact: backspin on a good shot softens the bounce off the rim, so near misses sometimes still drop in.",
+  "Fun fact: players practice thousands of free throws, and the flick of the wrist at the end matters more than raw power."
+];
+const SKILL_ROASTS = [
+  "That throw had the aim of a Wi-Fi signal in my house.",
+  "The hoop didn't even flinch. Neither did I. We're both unimpressed.",
+  "I've seen better shots from a paper ball and a dustbin. Painful."
+];
+
+/* ---------- ui helpers ---------- */
+function scroll() { log.scrollTop = log.scrollHeight; }
+function addMsg(who, text, cls = '') {
+  const d = document.createElement('div');
+  d.className = 'msg ' + who + ' ' + cls;
+  if (text != null) d.textContent = text;
+  if (who === 'bot') d.style.transform = `rotate(${(Math.random() * 1.6 - .8).toFixed(2)}deg)`;
+  log.appendChild(d); scroll(); return d;
+}
+async function bot(text, cls = '', delay = 900) {
+  const t = document.createElement('div');
+  t.className = 'typing';
+  t.innerHTML = '<i></i><i></i><i></i> typing since 3 hrs ago';
+  log.appendChild(t); scroll();
+  await sleep(delay);
+  t.remove();
+  return addMsg('bot', text, cls);
+}
+function setInput(on, ph) { inp.disabled = !on; sendBtn.disabled = !on; if (ph) inp.placeholder = ph; if (on) inp.focus(); }
+function cleanText(t) { return String(t).replace(/[*#_`]+/g, '').trim(); }
+
+/* ---------- timer strip ---------- */
+function startTimer(msgEl, sec, onTimeout) {
+  clearTimer();
+  const strip = document.createElement('div'); strip.className = 'strip';
+  const fill = document.createElement('div'); fill.className = 'fill'; strip.appendChild(fill);
+  const lab = document.createElement('div'); lab.className = 'strip-label';
+  const left = document.createElement('span'); left.textContent = sec + 's';
+  lab.append(left, document.createTextNode('tick tock, genius'));
+  msgEl.append(strip, lab);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    fill.style.transitionDuration = sec + 's'; fill.style.transform = 'scaleX(0)';
+  }));
+  let remaining = sec;
+  const iv = setInterval(() => {
+    remaining--; left.textContent = Math.max(remaining, 0) + 's';
+    if (remaining <= 5) strip.classList.add('low');
+  }, 1000);
+  const to = setTimeout(() => { clearTimer(); onTimeout(); }, sec * 1000);
+  S.timer = { iv, to, fill };
+}
+function clearTimer() {
+  if (!S.timer) return;
+  clearInterval(S.timer.iv); clearTimeout(S.timer.to);
+  const f = S.timer.fill; f.style.transitionDuration = '0s'; f.style.transform = getComputedStyle(f).transform;
+  S.timer = null;
+}
+
+/* ---------- maths ---------- */
+function mentalQ() {
+  const t = rnd(5);
+  if (t === 0) { const a = 11 + rnd(9), b = 6 + rnd(4); return { text: `${a} × ${b}`, ans: a * b }; }
+  if (t === 1) { const p = pick([10, 20, 25, 50]), b = pick([40, 60, 80, 120, 160]); return { text: `${p}% of ${b}`, ans: p * b / 100 }; }
+  if (t === 2) { const a = 20 + rnd(60), b = 20 + rnd(60), c = 5 + rnd(15); return { text: `${a} + ${b} − ${c}`, ans: a + b - c }; }
+  if (t === 3) { const a = 12 + rnd(14); return { text: `${a}²`, ans: a * a }; }
+  const b = 6 + rnd(7), r = 5 + rnd(15); return { text: `${b * r} ÷ ${b}`, ans: r };
+}
+function addQ() { const a = 1 + rnd(9), b = 1 + rnd(9); return { text: `${a} + ${b}`, ans: a + b }; }
+
+const STAGES = {
+  q1:   { gen: mentalQ, sec: 25, label: "Question 1: answer in 25 seconds or live with it." },
+  q2:   { gen: mentalQ, sec: 25, label: "Round 2. Another one. Same 25 seconds." },
+  add:  { gen: addQ,    sec: 15, label: "Fine. Baby maths. Simple addition, 15 seconds." },
+  zero: { gen: () => ({ text: "0", ans: 0 }), sec: 10, label: "Last chance. Just type the number below, 10 seconds." }
+};
+const NEXT = { q1: 'q2', q2: 'add', add: 'zero' };
+
+async function askStage(stage) {
+  S.stage = stage; setInput(false);
+  const cfg = STAGES[stage], q = cfg.gen(); S.cur = q;
+  const m = await bot(null, '', 800);
+  m.innerHTML = '';
+  const l = document.createElement('div'); l.textContent = cfg.label;
+  const big = document.createElement('div'); big.className = 'q'; big.textContent = stage === 'zero' ? 'type 0' : q.text + ' = ?';
+  m.append(l, big);
+  startTimer(m, cfg.sec, () => failStage(stage, true));
+  setInput(true, stage === 'zero' ? 'type 0' : 'your answer (numbers only)');
+}
+async function failStage(stage, timedOut) {
+  clearTimer(); setInput(false);
+  S.stage = 'busy';
+  if (stage === 'zero') {
+    await bot(timedOut ? "Time's up, and so is my patience. " + GIVE_UP : GIVE_UP, 'roast');
+    return reveal(true);
+  }
+  await bot((timedOut ? "Too slow! " : "Nope. ") + pick(ROASTS), 'roast');
+  askStage(NEXT[stage]);
+}
+async function passStage(stage) {
+  clearTimer(); setInput(false); S.stage = 'busy';
+  await bot(stage === 'zero' ? "You typed a zero. Impressive restraint. Moving on." : "Correct. Don't let it go to your head, it's a small head.", '', 800);
+  await bot("Do you REALLY want the answer? Prove it: flick the basketball at one of the boxes. YES gets you the answer, the middle is a coin flip, and NO... is NO.", '', 900).then(m => court(m, 1));
+}
+
+/* ---------- basketball ---------- */
+function court(msg, round) {
+  S.stage = 'throw'; setInput(false, 'throw the ball, do not type');
+  const c = document.createElement('div'); c.className = 'court';
+  c.innerHTML = '<div class="zone z-yes">YES</div><div class="zone z-half">50%</div><div class="zone z-no">NO</div><div class="zone z-wall">wall</div><div class="hint">flick the ball upward &#8593;</div><div class="ball">&#127936;</div>';
+  msg.appendChild(c); scroll();
+  const ball = c.querySelector('.ball'), hint = c.querySelector('.hint');
+  let pts = [], dragging = false, dx = 0, dy = 0, sx = 0, sy = 0;
+  ball.addEventListener('pointerdown', e => { ball.setPointerCapture(e.pointerId); dragging = true; sx = e.clientX; sy = e.clientY; pts = [{ x: e.clientX, y: e.clientY, t: performance.now() }]; });
+  ball.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    dx = e.clientX - sx; dy = e.clientY - sy;
+    ball.style.transform = `translate(${dx}px,${dy}px)`;
+    pts.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (pts.length > 6) pts.shift();
+  });
+  ball.addEventListener('pointerup', async e => {
+    if (!dragging) return; dragging = false;
+    const a = pts[0], b = pts[pts.length - 1], dt = Math.max(b.t - a.t, 1);
+    const vx = (b.x - a.x) / dt, vy = (b.y - a.y) / dt;
+    if (vy > -0.3) { ball.style.transform = ''; hint.textContent = "that was a pat, not a throw. flick it upward, faster."; return; }
+    ball.style.pointerEvents = 'none';
+    const W = c.clientWidth, H = c.clientHeight;
+    const ballCx = ball.offsetLeft + 24;
+    const f = (ballCx + dx + (vx / -vy) * H * 0.8 + (Math.random() * 14 - 7)) / W;
+    const clamped = Math.min(Math.max(f, -0.05), 1.05);
+    ball.classList.add('fly');
+    ball.style.transform = `translate(${clamped * W - ballCx}px,${-(H - 90)}px) scale(.7)`;
+    await sleep(850);
+    const zone = f < 0 || f > 1 ? 'miss' : f < 0.165 ? 'yes' : f < 0.365 ? 'half' : f < 0.73 ? 'no' : 'miss';
+    resolveThrow(zone, round);
+  });
+}
+async function resolveThrow(zone, round) {
+  S.stage = 'busy';
+  let win = zone === 'yes';
+  if (zone === 'half') { win = Math.random() < 0.5; await bot(win ? "Coin flip says... YES. Luck, not skill." : "Coin flip says... nope.", '', 700); }
+  if (zone === 'miss') await bot("Airball. You hit the wall, I assume you were aiming at it.", '', 700);
+  if (round === 1) {
+    if (win) { await bot("Nothing but net. Fine, you earned it.", '', 700); return reveal(false); }
+    await bot(pick(SKILL_ROASTS), 'roast');
+    await bot(pick(FACTS), '', 900);
+    if (S.pending) {
+      const a = await S.pending;
+      if (a && !a.noData) {
+        const first = cleanText(a.text).split(/(?<=[.!?])\s/)[0].slice(0, 160);
+        const m = await bot('Here is a teaser of the answer: "' + first + '..." Throw again to unlock the full thing.', '', 900);
+        return court(m, 2);
+      }
+    }
+    return reveal(false);
+  }
+  // round 2: whatever happens, they get the full answer
+  await bot(win ? "Finally. Take your answer." : "Still terrible, but you've suffered enough. Full answer incoming.", '', 700);
+  reveal(false);
+}
+
+/* ---------- answer ---------- */
+function fetchAnswer(q) {
+  return fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q }) })
+    .then(r => r.json()).catch(() => ({ noData: true }));
+}
+async function reveal() {
+  S.stage = 'busy';
+  const a = S.pending ? await S.pending : { noData: true };
+  if (!a || a.noData) {
+    await bot(pick(NO_DATA), 'roast');
+  } else {
+    const m = await bot(cleanText(a.text), '', 800);
+    if (a.sources && a.sources.length) {
+      const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = 'sources: ' + a.sources.join(', '); m.appendChild(meta);
+    }
+  }
+  S.pending = null; S.stage = 'idle';
+  await bot("Anything else? You know the drill: maths first.", '', 600);
+  setInput(true, 'ask me anything (maths first)');
+}
+
+/* ---------- confirm dialog ---------- */
+function confirmSend() {
+  return new Promise(res => {
+    const o = document.createElement('div'); o.className = 'overlay';
+    o.innerHTML = '<div class="win"><div class="bar"><span>chat.exe</span><span>x</span></div><p>Are you sure you want to send this message?</p><div class="btns"><button class="yes">Yes</button><button>Also yes</button><button class="cancel" tabindex="-1">Cancel</button></div></div>';
+    document.body.appendChild(o);
+    o.querySelectorAll('button:not(.cancel)').forEach(b => b.onclick = () => { o.remove(); res(true); });
+  });
+}
+
+/* ---------- main input ---------- */
+$('#form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const v = inp.value.trim(); if (!v) return;
+  if (S.stage === 'idle') {
+    setInput(false); inp.value = '';
+    await confirmSend();
+    S.query = v; addMsg('user', v);
+    $('#foot').textContent = (++S.accepted) + ' cookies accepted · ' + (S.accepted - 9) + ' asked';
+    S.pending = fetchAnswer(v);               // fetch in the background while they sweat
+    await bot("Before I answer: a quick warm-up. Brains first, answers later.", '', 800);
+    return askStage('q1');
+  }
+  const st = S.stage;
+  if (!STAGES[st]) return;
+  inp.value = '';
+  addMsg('user', v);
+  const n = Number(v.replace(/[^0-9.\-]/g, ''));
+  if (/\d/.test(v) && n === S.cur.ans) passStage(st); else failStage(st, false);
+});
+
+(async () => {
+  setInput(false);
+  await bot("Hi. I'm WorstBot. Ask me literally anything. First you'll do some mental maths, because I'm like that.", '', 700);
+  setInput(true, 'ask me anything (maths first)');
+})();
+</script>
+</body>
+</html>
